@@ -1,5 +1,11 @@
 # SIGINT-DSP: Signal Intelligence & Fourier Analysis Dashboard
 
+## Demo
+
+![Dashboard](screenshots/dashboard.png)
+
+![FFT Detection](screenshots/fft_detection.png)
+
 A web-based DSP demo that generates multi-tone signals, corrupts them with noise,
 and recovers them using FFT-based filtering — modeling the core problem in radar
 and comms signal processing: pulling a real target signal out of the noise floor.
