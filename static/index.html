@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIGINT-DSP // Signal Intelligence Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.27.0/plotly.min.js"></script>
+<style>
+  :root {
+    --bg-void: #0A0E0F;
+    --bg-panel: #10171A;
+    --bg-panel-raised: #151D20;
+    --grid-line: #1E3A3F;
+    --trace-clean: #4ADE80;
+    --trace-noisy: #5B7280;
+    --trace-filtered: #4ADE80;
+    --accent-amber: #F5A623;
+    --accent-red: #E5484D;
+    --text-primary: #E8EDE9;
+    --text-dim: #7C8C8A;
+    --mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+    --sans: 'Inter', -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg-void);
+    background-image:
+      radial-gradient(circle at 50% 0%, rgba(74,222,128,0.04), transparent 60%);
+    color: var(--text-primary);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 24px;
+  }
+
+  .scanline-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg, rgba(0,0,0,0.15) 0px, rgba(0,0,0,0.15) 1px,
+      transparent 1px, transparent 3px
+    );
+    pointer-events: none;
+    opacity: 0.25;
+    z-index: 1000;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--grid-line);
+    padding-bottom: 16px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .title-block h1 {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--trace-clean);
+  }
+  .title-block .subtitle {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+
+  .status-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--trace-clean);
+    border: 1px solid var(--trace-clean);
+    border-radius: 2px;
+    padding: 4px 10px;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-pill::before {
+    content: '';
+    width: 6px; height: 6px;
+    background: var(--trace-clean);
+    border-radius: 50%;
+    box-shadow: 0 0 6px var(--trace-clean);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--grid-line);
+    border-radius: 3px;
+    padding: 18px;
+  }
+
+  .panel-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .control-group { margin-bottom: 18px; }
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+  }
+  .control-group label .val { color: var(--trace-clean); }
+
+  input[type="range"] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--grid-line);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: var(--trace-clean);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 4px var(--trace-clean);
+  }
+
+  .target-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 6px;
+    margin-bottom: 8px;
+    align-items: center;
+  }
+  .target-row input[type="number"] {
+    background: var(--bg-panel-raised);
+    border: 1px solid var(--grid-line);
+    color: var(--text-primary);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 2px;
+    width: 100%;
+  }
+  .target-row button {
+    background: transparent;
+    border: 1px solid var(--accent-red);
+    color: var(--accent-red);
+    font-family: var(--mono);
+    font-size: 11px;
+    border-radius: 2px;
+    cursor: pointer;
+    padding: 6px 8px;
+  }
+  .target-row button:hover { background: rgba(229,72,77,0.1); }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    border-radius: 2px;
+    padding: 9px 14px;
+    cursor: pointer;
+    border: 1px solid var(--grid-line);
+    background: var(--bg-panel-raised);
+    color: var(--text-primary);
+    transition: all 0.15s;
+  }
+  .btn:hover { border-color: var(--trace-clean); color: var(--trace-clean); }
+  .btn-primary {
+    background: var(--trace-clean);
+    color: var(--bg-void);
+    border: none;
+    font-weight: 700;
+    width: 100%;
+    margin-top: 8px;
+  }
+  .btn-primary:hover { background: #5EE890; color: var(--bg-void); }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row .btn { flex: 1; }
+
+  textarea {
+    width: 100%;
+    background: var(--bg-panel-raised);
+    border: 1px solid var(--grid-line);
+    color: var(--text-primary);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 8px;
+    border-radius: 2px;
+    resize: vertical;
+    min-height: 60px;
+  }
+
+  .toggle-group {
+    display: flex;
+    gap: 6px;
+  }
+  .toggle-btn {
+    flex: 1;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 8px 4px;
+    border: 1px solid var(--grid-line);
+    background: var(--bg-panel-raised);
+    color: var(--text-dim);
+    cursor: pointer;
+    border-radius: 2px;
+    text-align: center;
+  }
+  .toggle-btn.active {
+    border-color: var(--accent-amber);
+    color: var(--accent-amber);
+    background: rgba(245,166,35,0.08);
+  }
+
+  .chart-stack { display: flex; flex-direction: column; gap: 16px; }
+  .chart-panel { min-height: 280px; }
+
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .metric {
+    background: var(--bg-panel-raised);
+    border: 1px solid var(--grid-line);
+    border-radius: 3px;
+    padding: 12px 14px;
+  }
+  .metric .label {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .metric .value {
+    font-family: var(--mono);
+    font-size: 20px;
+    color: var(--trace-clean);
+    margin-top: 4px;
+  }
+  .metric .value.amber { color: var(--accent-amber); }
+
+  .peak-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .peak-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    border: 1px solid var(--accent-amber);
+    color: var(--accent-amber);
+    padding: 3px 8px;
+    border-radius: 2px;
+  }
+
+  .error-banner {
+    background: rgba(229,72,77,0.1);
+    border: 1px solid var(--accent-red);
+    color: var(--accent-red);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 10px 14px;
+    border-radius: 2px;
+    margin-bottom: 16px;
+    display: none;
+  }
+
+  .section-divider {
+    border-top: 1px solid var(--grid-line);
+    margin: 16px 0;
+    padding-top: 16px;
+  }
+
+  .info-note {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="scanline-overlay"></div>
+
+<header>
+  <div class="title-block">
+    <h1>SIGINT-DSP // SIGNAL INTELLIGENCE DASHBOARD</h1>
+    <div class="subtitle">FFT-based multi-target detection &amp; noise rejection — research demo</div>
+  </div>
+  <div class="status-pill" id="statusPill">SYSTEM READY</div>
+</header>
+
+<div class="layout">
+
+  <!-- CONTROL PANEL -->
+  <div class="panel">
+    <div class="panel-label">TARGET CONFIGURATION</div>
+    <div id="targetList"></div>
+    <button class="btn" id="addTargetBtn" style="width:100%; margin-top:4px;">+ ADD TARGET</button>
+
+    <div class="section-divider">
+      <div class="control-group">
+        <label>NOISE STD DEV (σ) <span class="val" id="noiseVal">0.80</span></label>
+        <input type="range" id="noiseSlider" min="0" max="3" step="0.05" value="0.80">
+      </div>
+      <div class="control-group">
+        <label>SAMPLE RATE (Hz) <span class="val" id="rateVal">2000</span></label>
+        <input type="range" id="rateSlider" min="200" max="8000" step="100" value="2000">
+      </div>
+      <div class="control-group">
+        <label>DURATION (s) <span class="val" id="durVal">1.0</span></label>
+        <input type="range" id="durSlider" min="0.2" max="3" step="0.1" value="1.0">
+      </div>
+    </div>
+
+    <div class="section-divider">
+      <div class="panel-label" style="margin-bottom:8px;">FILTER MODE</div>
+      <div class="toggle-group">
+        <div class="toggle-btn active" data-mode="both">BOTH</div>
+        <div class="toggle-btn" data-mode="threshold">THRESHOLD</div>
+        <div class="toggle-btn" data-mode="bandpass">BANDPASS</div>
+      </div>
+      <div class="control-group" style="margin-top:14px;">
+        <label>THRESHOLD RATIO <span class="val" id="threshVal">0.15</span></label>
+        <input type="range" id="threshSlider" min="0.02" max="0.5" step="0.01" value="0.15">
+      </div>
+      <div class="control-group">
+        <label>BANDPASS WIDTH (Hz) <span class="val" id="bwVal">5.0</span></label>
+        <input type="range" id="bwSlider" min="0.5" max="30" step="0.5" value="5.0">
+      </div>
+    </div>
+
+    <div class="section-divider">
+      <div class="panel-label" style="margin-bottom:8px;">CUSTOM SIGNAL INPUT (OPTIONAL)</div>
+      <textarea id="customSignal" placeholder="Paste CSV samples, or leave blank to use synthetic targets above..."></textarea>
+      <div class="info-note">Overrides target config above. One sample per value, comma or newline separated.</div>
+    </div>
+
+    <button class="btn btn-primary" id="runBtn">▶ RUN ANALYSIS</button>
+  </div>
+
+  <!-- RESULTS -->
+  <div class="chart-stack">
+    <div class="error-banner" id="errorBanner"></div>
+
+    <div class="panel">
+      <div class="panel-label">DETECTION SUMMARY</div>
+      <div class="metrics-row">
+        <div class="metric">
+          <div class="label">Targets Detected</div>
+          <div class="value" id="metricTargets">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">SNR (Noisy)</div>
+          <div class="value amber" id="metricSnrNoisy">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">SNR (Threshold Filt.)</div>
+          <div class="value" id="metricSnrThresh">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">SNR (Bandpass Filt.)</div>
+          <div class="value" id="metricSnrBp">—</div>
+        </div>
+      </div>
+      <div class="peak-tags" id="peakTags"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-label">TIME DOMAIN — CLEAN vs NOISY</div>
+      <div id="chartTime"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-label">FREQUENCY DOMAIN — FFT MAGNITUDE SPECTRUM</div>
+      <div id="chartFreq"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-label">RECONSTRUCTED SIGNAL — FILTER COMPARISON</div>
+      <div id="chartFiltered"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API_URL = '/api/process';
+
+let targets = [
+  { freq: 50, amp: 1.0 },
+  { freq: 120, amp: 0.6 },
+  { freq: 300, amp: 0.8 },
+];
+let filterMode = 'both';
+
+const plotLayoutBase = {
+  paper_bgcolor: 'rgba(0,0,0,0)',
+  plot_bgcolor: 'rgba(0,0,0,0)',
+  font: { family: 'JetBrains Mono, monospace', color: '#7C8C8A', size: 11 },
+  margin: { l: 50, r: 20, t: 10, b: 40 },
+  xaxis: { gridcolor: '#1E3A3F', zerolinecolor: '#1E3A3F', linecolor: '#1E3A3F' },
+  yaxis: { gridcolor: '#1E3A3F', zerolinecolor: '#1E3A3F', linecolor: '#1E3A3F' },
+  legend: { font: { color: '#E8EDE9' }, orientation: 'h', y: -0.2 },
+};
+
+function renderTargetList() {
+  const el = document.getElementById('targetList');
+  el.innerHTML = '';
+  targets.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'target-row';
+    row.innerHTML = `
+      <input type="number" value="${t.freq}" placeholder="Freq (Hz)" data-idx="${i}" data-field="freq">
+      <input type="number" step="0.1" value="${t.amp}" placeholder="Amp" data-idx="${i}" data-field="amp">
+      <button data-idx="${i}">✕</button>
+    `;
+    el.appendChild(row);
+  });
+  el.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      const idx = +e.target.dataset.idx;
+      const field = e.target.dataset.field;
+      targets[idx][field] = parseFloat(e.target.value) || 0;
+    });
+  });
+  el.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const idx = +e.target.dataset.idx;
+      targets.splice(idx, 1);
+      renderTargetList();
+    });
+  });
+}
+
+document.getElementById('addTargetBtn').addEventListener('click', () => {
+  targets.push({ freq: 100, amp: 1.0 });
+  renderTargetList();
+});
+
+document.querySelectorAll('.toggle-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    filterMode = btn.dataset.mode;
+  });
+});
+
+function bindSlider(sliderId, valId, decimals) {
+  const slider = document.getElementById(sliderId);
+  const val = document.getElementById(valId);
+  slider.addEventListener('input', () => {
+    val.textContent = parseFloat(slider.value).toFixed(decimals);
+  });
+}
+bindSlider('noiseSlider', 'noiseVal', 2);
+bindSlider('rateSlider', 'rateVal', 0);
+bindSlider('durSlider', 'durVal', 1);
+bindSlider('threshSlider', 'threshVal', 2);
+bindSlider('bwSlider', 'bwVal', 1);
+
+function showError(msg) {
+  const banner = document.getElementById('errorBanner');
+  if (msg) {
+    banner.textContent = '⚠ ' + msg;
+    banner.style.display = 'block';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function snr(clean, est) {
+  let sigEnergy = 0, errEnergy = 0;
+  for (let i = 0; i < clean.length; i++) {
+    sigEnergy += clean[i] * clean[i];
+    const e = clean[i] - est[i];
+    errEnergy += e * e;
+  }
+  if (errEnergy === 0) return Infinity;
+  return 10 * Math.log10(sigEnergy / errEnergy);
+}
+
+async function runAnalysis() {
+  showError(null);
+  const statusPill = document.getElementById('statusPill');
+  statusPill.textContent = 'PROCESSING...';
+
+  const customText = document.getElementById('customSignal').value.trim();
+
+  const payload = {
+    frequencies: targets.map(t => t.freq),
+    amplitudes: targets.map(t => t.amp),
+    duration: parseFloat(document.getElementById('durSlider').value),
+    sample_rate: parseFloat(document.getElementById('rateSlider').value),
+    noise_std: parseFloat(document.getElementById('noiseSlider').value),
+    filter_mode: filterMode,
+    bandwidth_hz: parseFloat(document.getElementById('bwSlider').value),
+    threshold_ratio: parseFloat(document.getElementById('threshSlider').value),
+  };
+  if (customText) payload.custom_signal_csv = customText;
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      showError(data.error || 'Unknown error');
+      statusPill.textContent = 'ERROR';
+      return;
+    }
+
+    renderResults(data);
+    statusPill.textContent = 'SYSTEM READY';
+  } catch (err) {
+    showError('Could not reach backend: ' + err.message);
+    statusPill.textContent = 'OFFLINE';
+  }
+}
+
+function renderResults(data) {
+  // --- metrics ---
+  document.getElementById('metricTargets').textContent = data.peak_freqs.length;
+
+  const noisySnr = snr(data.x_clean, data.x_noisy);
+  document.getElementById('metricSnrNoisy').textContent = isFinite(noisySnr) ? noisySnr.toFixed(1) + ' dB' : '∞';
+
+  if (data.x_filtered_threshold) {
+    const s = snr(data.x_clean, data.x_filtered_threshold);
+    document.getElementById('metricSnrThresh').textContent = isFinite(s) ? s.toFixed(1) + ' dB' : '∞';
+  } else {
+    document.getElementById('metricSnrThresh').textContent = '—';
+  }
+  if (data.x_filtered_bandpass) {
+    const s = snr(data.x_clean, data.x_filtered_bandpass);
+    document.getElementById('metricSnrBp').textContent = isFinite(s) ? s.toFixed(1) + ' dB' : '∞';
+  } else {
+    document.getElementById('metricSnrBp').textContent = '—';
+  }
+
+  const tagsEl = document.getElementById('peakTags');
+  tagsEl.innerHTML = '';
+  data.peak_freqs.forEach((f, i) => {
+    const tag = document.createElement('div');
+    tag.className = 'peak-tag';
+    tag.textContent = `TGT-${i+1}: ${f.toFixed(1)} Hz`;
+    tagsEl.appendChild(tag);
+  });
+
+  // --- time domain chart ---
+  Plotly.newPlot('chartTime', [
+    {
+      x: data.t, y: data.x_noisy, name: 'Noisy (received)',
+      line: { color: '#5B7280', width: 1 }, type: 'scatter',
+    },
+    {
+      x: data.t, y: data.x_clean, name: 'Clean (ground truth)',
+      line: { color: '#4ADE80', width: 1.5 }, type: 'scatter',
+    },
+  ], {
+    ...plotLayoutBase,
+    xaxis: { ...plotLayoutBase.xaxis, title: 'Time (s)' },
+    yaxis: { ...plotLayoutBase.yaxis, title: 'Amplitude' },
+  }, { displayModeBar: false, responsive: true });
+
+  // --- frequency domain chart with peak markers ---
+  const peakTrace = {
+    x: data.peak_freqs, y: data.peak_mags, mode: 'markers+text',
+    name: 'Detected targets',
+    marker: { color: '#F5A623', size: 10, symbol: 'cross' },
+    text: data.peak_freqs.map(f => f.toFixed(1) + ' Hz'),
+    textposition: 'top center',
+    textfont: { color: '#F5A623', size: 10 },
+  };
+  Plotly.newPlot('chartFreq', [
+    {
+      x: data.freqs, y: data.magnitude, name: 'Spectrum',
+      line: { color: '#4ADE80', width: 1 }, type: 'scatter', fill: 'tozeroy',
+      fillcolor: 'rgba(74,222,128,0.08)',
+    },
+    peakTrace,
+  ], {
+    ...plotLayoutBase,
+    xaxis: { ...plotLayoutBase.xaxis, title: 'Frequency (Hz)' },
+    yaxis: { ...plotLayoutBase.yaxis, title: 'Magnitude' },
+  }, { displayModeBar: false, responsive: true });
+
+  // --- filtered comparison chart ---
+  const filteredTraces = [
+    {
+      x: data.t, y: data.x_clean, name: 'Ground truth',
+      line: { color: '#5B7280', width: 1, dash: 'dot' }, type: 'scatter',
+    },
+  ];
+  if (data.x_filtered_threshold) {
+    filteredTraces.push({
+      x: data.t, y: data.x_filtered_threshold, name: 'Threshold filter',
+      line: { color: '#4ADE80', width: 1.5 }, type: 'scatter',
+    });
+  }
+  if (data.x_filtered_bandpass) {
+    filteredTraces.push({
+      x: data.t, y: data.x_filtered_bandpass, name: 'Bandpass filter',
+      line: { color: '#F5A623', width: 1.5 }, type: 'scatter',
+    });
+  }
+  Plotly.newPlot('chartFiltered', filteredTraces, {
+    ...plotLayoutBase,
+    xaxis: { ...plotLayoutBase.xaxis, title: 'Time (s)' },
+    yaxis: { ...plotLayoutBase.yaxis, title: 'Amplitude' },
+  }, { displayModeBar: false, responsive: true });
+}
+
+document.getElementById('runBtn').addEventListener('click', runAnalysis);
+
+// initial render
+renderTargetList();
+runAnalysis();
+</script>
+</body>
+</html>
